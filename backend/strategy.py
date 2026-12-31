@@ -135,9 +135,22 @@ def evaluate_signal(
         structure_confirmed and macd_confirmed
     )
 
-    if (
+    exit_confirmed = (
+        trend == "BEARISH"
+        or (
+            indicators["MACD"] < indicators["MACD_SIGNAL"]
+            and indicators["RSI_14"] < 45
+        )
+    )
+
+    if exit_confirmed:
+        action = "SELL"
+        reasons.append("Long exit conditions satisfied")
+
+    elif (
         trend == "BULLISH"
         and mandatory_conditions
+        and entry_score >= 5
         and total_score >= 8
     ):
         action = "BUY"
@@ -151,7 +164,7 @@ def evaluate_signal(
         action = "NO TRADE"
         reasons.append("Insufficient strategy score")
 
-    if trend != "BULLISH":
+    if trend != "BULLISH" and action not in {"SELL"}:
         action = "NO TRADE"
         reasons.append("Daily trend is not bullish")
 
@@ -163,5 +176,6 @@ def evaluate_signal(
         "total_score": total_score,
         "confidence": confidence,
         "mandatory_conditions": mandatory_conditions,
+        "exit_confirmed": exit_confirmed,
         "reasons": reasons
     }

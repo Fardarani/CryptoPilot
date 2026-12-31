@@ -1,4 +1,3 @@
-
 import math
 import pandas as pd
 
@@ -265,6 +264,23 @@ def simulate_trades(
 
     pending_exit_reason = None
 
+    # Diagnostic counters: these do not affect trade execution.
+    diagnostics = {
+        "buy_signals": 0,
+        "scheduled_buy_signals": 0,
+        "invalid_entry_time": 0,
+        "entry_time_not_found": 0,
+        "skipped_position_open": 0,
+        "skipped_duplicate_entry_time": 0,
+        "invalid_atr": 0,
+        "invalid_entry_price": 0,
+        "invalid_stop_loss": 0,
+        "invalid_risk_per_unit": 0,
+        "invalid_quantity": 0,
+        "insufficient_cash": 0,
+        "opened": 0,
+    }
+
     # Match each signal to its corresponding 4H candle.
     signals_by_time = {}
 
@@ -283,6 +299,8 @@ def simulate_trades(
         if signal.get("action") != "BUY":
             continue
 
+        diagnostics["buy_signals"] += 1
+
         entry_time = _to_timestamp(
             signal.get("entry_time")
         )
@@ -292,6 +310,11 @@ def simulate_trades(
                 entry_time,
                 [],
             ).append(signal)
+
+            diagnostics["scheduled_buy_signals"] += 1
+
+        else:
+            diagnostics["invalid_entry_time"] += 1
 
     def finish_trade():
         """Finalize the current trade and add it to history."""
@@ -311,6 +334,10 @@ def simulate_trades(
             "entry_time": position["entry_time"],
             "exit_time": position["exit_time"],
             "entry_price": position["entry_price"],
+            "exit_price": (
+                position["events"][-1]["price"]
+                if position["events"] else None
+            ),
             "stop_loss": position["initial_stop"],
             "take_profit_1": position["take_profit_1"],
             "take_profit_2": position["take_profit_2"],
@@ -321,6 +348,15 @@ def simulate_trades(
             "risk_amount": position["risk_amount"],
             "fees": position["total_fees"],
             "events": position["events"],
+            "exit_reason": (
+                position["events"][-1]["type"]
+                if position["events"] else None
+            ),
+            "duration_ms": (
+                position["exit_time"] - position["entry_time"]
+                if position.get("exit_time") is not None
+                else None
+            ),
             "status": position["status"],
         })
 
@@ -401,6 +437,7 @@ def simulate_trades(
         nonlocal cash, position
 
         if position is not None:
+            diagnostics["skipped_position_open"] += 1
             return
 
         atr = signal.get("atr_14")
@@ -408,14 +445,17 @@ def simulate_trades(
         try:
             atr = float(atr)
         except (TypeError, ValueError):
+            diagnostics["invalid_atr"] += 1
             return
 
         if not math.isfinite(atr) or atr <= 0:
+            diagnostics["invalid_atr"] += 1
             return
 
         open_price = float(candle["open"])
 
         if not math.isfinite(open_price) or open_price <= 0:
+            diagnostics["invalid_entry_price"] += 1
             return
 
         # Adverse slippage on the buy.
@@ -424,6 +464,7 @@ def simulate_trades(
         stop_loss = entry_price - (1.5 * atr)
 
         if stop_loss <= 0 or stop_loss >= entry_price:
+            diagnostics["invalid_stop_loss"] += 1
             return
 
         # Estimated loss per unit if stop is executed,
@@ -436,6 +477,7 @@ def simulate_trades(
         )
 
         if risk_per_unit <= 0:
+            diagnostics["invalid_risk_per_unit"] += 1
             return
 
         risk_budget = cash * risk_per_trade
@@ -454,6 +496,7 @@ def simulate_trades(
         )
 
         if not math.isfinite(quantity) or quantity <= 0:
+            diagnostics["invalid_quantity"] += 1
             return
 
         entry_cost = quantity * entry_price
@@ -462,6 +505,7 @@ def simulate_trades(
         total_entry_cost = entry_cost + entry_fee
 
         if total_entry_cost > cash:
+            diagnostics["insufficient_cash"] += 1
             return
 
         cash -= total_entry_cost
@@ -512,6 +556,20 @@ def simulate_trades(
             }],
         }
 
+        diagnostics["opened"] += 1
+
+    # Identify BUY signals whose entry candle is absent
+    # from the supplied historical candle data.
+    available_open_times = set(
+        int(value) for value in df["open_time"]
+    )
+
+    for entry_time, scheduled_signals in entries_by_time.items():
+        if entry_time not in available_open_times:
+            diagnostics["entry_time_not_found"] += len(
+                scheduled_signals
+            )
+
     # Main chronological simulation loop.
     for i in range(len(df)):
         candle = df.iloc[i]
@@ -536,14 +594,23 @@ def simulate_trades(
         pending_exit_reason = None
 
         # 2. Open a scheduled BUY position at this candle's open.
-        if position is None:
-            scheduled_signals = entries_by_time.get(
-                open_time,
-                [],
-            )
+        scheduled_signals = entries_by_time.get(
+            open_time,
+            [],
+        )
 
-            if scheduled_signals:
+        if scheduled_signals:
+            if position is None:
                 open_trade(scheduled_signals[0], candle)
+
+                diagnostics["skipped_duplicate_entry_time"] += (
+                    len(scheduled_signals) - 1
+                )
+
+            else:
+                diagnostics["skipped_position_open"] += (
+                    len(scheduled_signals)
+                )
 
         # 3. Check intrabar stop-loss and profit targets.
         if position is not None:
@@ -720,6 +787,7 @@ def simulate_trades(
         "trades": trades,
         "equity_curve": equity_curve,
         "metrics": metrics,
+        "diagnostics": diagnostics,
         "settings": {
             "risk_per_trade": risk_per_trade,
             "fee_rate": fee_rate,

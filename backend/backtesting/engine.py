@@ -277,6 +277,7 @@ def generate_backtest_signals(
         )
 
         # --------------------------------------------------
+                # --------------------------------------------------
         # 6. Record signal and next-candle entry
         # --------------------------------------------------
 
@@ -293,6 +294,9 @@ def generate_backtest_signals(
             "total_score": signal["total_score"],
             "confidence": signal["confidence"],
             "atr_14": float(current_4h["ATR_14"]),
+            "rsi_14": float(current_4h["RSI_14"]),
+            "macd": float(current_4h["MACD"]),
+            "macd_signal": float(current_4h["MACD_SIGNAL"]),
             "mandatory_conditions": signal[
                 "mandatory_conditions"
             ],
@@ -301,12 +305,10 @@ def generate_backtest_signals(
             "entry_price": None,
         }
 
-        # A BUY signal can only enter at the next candle's Open.
         if signal["action"] == "BUY":
             result["entry_time"] = int(
                 next_4h["open_time"]
             )
-
             result["entry_price"] = float(
                 next_4h["open"]
             )

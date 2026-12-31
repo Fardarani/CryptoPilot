@@ -6,6 +6,7 @@ import time
 
 from indicators import calculate_indicators
 from strategy import evaluate_signal
+from paper_trading import list_trades, record_signal
 
 
 app = FastAPI(
@@ -56,6 +57,20 @@ def health():
     return {
         "status": "healthy"
     }
+
+
+@app.get("/api/paper-trading/trades")
+def paper_trading_trades(limit: int = Query(default=100, ge=1, le=500)):
+    return {"data": list_trades(limit)}
+
+
+@app.post("/api/paper-trading/signals")
+def paper_trading_signal(signal: dict):
+    """Record a strategy-produced signal; this endpoint never creates one."""
+    try:
+        return record_signal(signal)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 @app.get("/api/market/prices")
