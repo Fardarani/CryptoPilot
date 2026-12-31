@@ -105,11 +105,12 @@ class TestTradeSimulator(unittest.TestCase):
         print("TP1 AND BREAKEVEN TEST PASSED")
 
     def test_tp1_and_tp2(self):
-        """Both targets should close the entire position."""
+        """TP1 and TP2 should execute on separate candles."""
 
         candles = [
             make_candle(0, 100, 105, 95, 100),
             make_candle(1, 100, 150, 90, 145),
+            make_candle(2, 145, 150, 140, 148),
         ]
 
         result = simulate_trades(
@@ -128,6 +129,11 @@ class TestTradeSimulator(unittest.TestCase):
 
         self.assertIn("TP1", event_types)
         self.assertIn("TP2", event_types)
+
+        self.assertLess(
+            event_types.index("TP1"),
+            event_types.index("TP2"),
+        )
 
         self.assertAlmostEqual(
             trade["remaining_quantity"],

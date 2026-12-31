@@ -606,7 +606,7 @@ def simulate_trades(
                         )
 
                 # TP2: close the remaining position.
-                if (
+                elif (
                     position is not None
                     and candle_high >= position["take_profit_2"]
                 ):
@@ -681,15 +681,21 @@ def simulate_trades(
             "equity": equity,
         })
 
-    # 7. Liquidate any remaining position at the last candle close.
+        # 7. Liquidate any remaining position at the last candle close.
     if position is not None:
         last_candle = df.iloc[-1]
+
+        final_exit_reason = (
+            pending_exit_reason
+            if pending_exit_reason
+            else "END_OF_DATA"
+        )
 
         execute_sell(
             position["remaining_quantity"],
             float(last_candle["close"]),
             _to_timestamp(last_candle["close_time"]),
-            "END_OF_DATA",
+            final_exit_reason,
         )
 
     final_equity = cash
