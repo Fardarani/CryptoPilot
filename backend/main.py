@@ -3,7 +3,10 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 import httpx
 import time
+
 from indicators import calculate_indicators
+from strategy import evaluate_signal
+
 
 app = FastAPI(
     title="CryptoPilot API",
@@ -66,6 +69,7 @@ async def market_prices():
                     f"{BINANCE_API}/ticker/24hr",
                     params={"symbol": symbol}
                 )
+
                 response.raise_for_status()
                 data = response.json()
 
@@ -162,7 +166,7 @@ async def analysis_indicators(
     try:
         async with httpx.AsyncClient(
             timeout=20.0
-                ) as client:
+        ) as client:
 
             response = await client.get(
                 f"{BINANCE_API}/klines",
@@ -200,7 +204,17 @@ async def analysis_indicators(
             )
 
         df = calculate_indicators(candles)
+
         latest = df.iloc[-1]
+        previous = df.iloc[-2]
+
+        previous_macd_histogram = float(
+            previous["MACD_HIST"]
+        )
+
+        average_volume_20 = float(
+            df["volume"].iloc[-21:-1].mean()
+        )
 
         return {
             "source": "Binance",
@@ -213,6 +227,8 @@ async def analysis_indicators(
                 "close": float(latest["close"]),
                 "volume": float(latest["volume"])
             },
+            "previous_macd_histogram": previous_macd_histogram,
+            "average_volume_20": average_volume_20,
             "indicators": {
                 "EMA_20": float(latest["EMA_20"]),
                 "EMA_50": float(latest["EMA_50"]),
@@ -230,3 +246,39 @@ async def analysis_indicators(
             status_code=502,
             detail=f"Market data provider error: {str(error)}"
         )
+
+
+@app.get("/api/analysis/signal")
+async def analysis_signal(
+    symbol: str = Query(
+        default="BTCUSDT",
+        pattern="^(BTCUSDT|ETHUSDT|SOLUSDT)$"
+    )
+):
+    daily_data = await analysis_indicators(
+        symbol=symbol,
+        interval="1d"
+    )
+
+    four_hour_data = await analysis_indicators(
+        symbol=symbol,
+        interval="4h"
+    )
+
+    signal = evaluate_signal(
+        daily_data=daily_data,
+        four_hour_data=four_hour_data,
+        previous_macd_histogram=four_hour_data[
+            "previous_macd_histogram"
+        ],
+        average_volume_20=four_hour_data[
+            "average_volume_20"
+        ]
+    )
+
+    return {
+        "source": "CryptoPilot Strategy Engine",
+        "symbol": symbol,
+        "timeframes": ["1d", "4h"],
+        "signal": signal
+    }
