@@ -292,6 +292,7 @@ def generate_backtest_signals(
             "entry_score": signal["entry_score"],
             "total_score": signal["total_score"],
             "confidence": signal["confidence"],
+            "atr_14": float(current_4h["ATR_14"]),
             "mandatory_conditions": signal[
                 "mandatory_conditions"
             ],
